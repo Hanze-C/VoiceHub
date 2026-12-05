@@ -788,6 +788,7 @@ VoiceHub/
 │   │   │   ├── OAuthConfigManager.vue # OAuth 配置管理
 │   │   │   ├── OAuthBindingsModal.vue # OAuth 绑定详情弹窗
 │   │   │   ├── OverviewDashboard.vue  # 管理概览仪表板
+│   │   │   ├── BroadcastPlayback.vue  # 播放控制与无人值守
 │   │   │   ├── PlayTimeManager.vue    # 播放时间管理
 │   │   │   ├── PermissionMatrix.vue  # 权限矩阵页
 │   │   │   ├── ProviderConfigSection.vue # OAuth 提供商配置组件
@@ -803,9 +804,11 @@ VoiceHub/
 │   │   │   ├── Sidebar.vue            # 管理后台侧边栏
 │   │   │   ├── SiteConfigManager.vue  # 站点配置管理
 │   │   │   ├── SmtpManager.vue        # SMTP邮件服务管理
+│   │   │   ├── StorageManager.vue     # 通用文件存储配置（S3 兼容对象存储）
 │   │   │   ├── SystemBoard.vue        # 系统看板（进程/数据库/表规模/生效配置/运行事件）
 │   │   │   ├── SongDownloadDialog.vue # 歌曲下载弹窗
 │   │   │   ├── SongManagement.vue     # 歌曲管理
+│   │   │   ├── SongAudioUpload.vue    # 歌曲音频上传适配（时长校验与歌曲表单绑定）
 │   │   │   ├── SongSourceReplaceModal.vue # 歌曲换源弹窗（跨音源搜索与替换）
 │   │   │   ├── SubmissionRemarkDialog.vue # 投稿备注弹窗
 │   │   │   ├── StepUpDialog.vue     # 敏感操作二次验证弹窗
@@ -881,6 +884,7 @@ VoiceHub/
 │   │   │   │   ├── MethodCard.vue     # 可展开卡片组件
 │   │   │   │   ├── Pagination.vue     # 翻页组件
 │   │   │   │   ├── PasswordField.vue  # 密码输入框组件
+│   │   │   ├── StorageFileUpload.vue # 通用文件直传（签发、直传、完成、取消）
 │   │   │   │   ├── Popover.vue        # 弹出框组件
 │   │   │   │   ├── SearchFilter.vue   # 搜索过滤组件
 │   │   │   │   └── StatCard.vue       # 统计卡片组件
@@ -914,6 +918,7 @@ VoiceHub/
 │   │   ├── useAudioPlayerControl.ts # 音频播放器控制hooks
 │   │   ├── useAudioPlayerEnhanced.ts # 增强音频播放器hooks
 │   │   ├── useAudioPlayerSync.ts # 音频播放器同步hooks
+│   │   ├── useBroadcastMedia.ts # 播出音源加载与 Blob 预缓存
 │   │   ├── useAudioQuality.ts  # 音质管理hooks
 │   │   ├── useAudioVisualizer.ts # 音频可视化hooks
 │   │   ├── useAuth.ts          # 认证功能hooks
@@ -1024,9 +1029,12 @@ VoiceHub/
 │       │   ├── lyricText.ts   # 歌词行文本/音译提取
 │       │   ├── lyricStripper.ts # 歌词清理
 │       │   ├── parseLrc.ts    # LRC格式解析
-│       │   └── qrc-parser.ts  # QRC格式解析
+│       │   ├── qrc-parser.ts  # QRC格式解析
+│       │   └── trackIdentity.ts # 歌词身份与时长口径（存储文件版本）
 │       ├── admin-permissions.ts # 后台权限码目录与有效权限解析
+│       ├── audio-upload.ts     # 音频上传扩展名/大小校验
 │       ├── bilibiliSource.ts  # 哔哩哔哩音源
+│       ├── broadcast-session.ts # 播出租约期限与连接监测
 │       ├── cover-theme.ts    # 封面取色与歌词主题色（AMLL 调色板）
 │       ├── debounce.ts       # 防抖工具
 │       ├── esaCaptcha.ts     # 阿里云 ESA AI验证码区域与服务端节点共享常量
@@ -1047,6 +1055,12 @@ VoiceHub/
 │       ├── preview-duration.ts # 播放地址时长与歌曲时长比对（试听片段检测）
 │       ├── song-duration.ts   # 疑似试听片段时长判定
 │       ├── song-name-normalize.ts # 歌曲名称归一化匹配
+│       ├── storage-file-types.ts # 前后端共用的文件类型元数据
+│       ├── storage-playback.ts # 存储歌曲播放地址续签
+│       ├── storage-upload.ts # 通用文件直传流程（签发、PUT、完成校验）
+│       ├── storage-cover.ts # 站内封面地址生成与解析
+│       ├── audio-metadata.ts # 音频标签解析与文件名回退
+│       ├── storageProviders.ts # 存储厂商展示副本（与服务端预设契约一致）
 │       ├── neteaseApi.ts      # 网易云音乐API
 │       ├── neteaseCatalog.ts  # 网易云曲库播放响应的歌曲、音质与试听标记核验
 │       ├── qqCookie.ts        # QQ音乐登录Cookie存取与续期广播
@@ -1059,6 +1073,7 @@ VoiceHub/
 │       ├── custom-css-policy.ts # 自定义CSS安全策略
 │       ├── oauth.ts           # OAuth工具
 │       ├── autoSchedule.ts    # 自动排期算法
+│       ├── schedule-duration.ts # 排期时长汇总与播出结束估算
 │       ├── schedulePlayTime.ts # 排期播出时段判定（带时段排期统计）
 │       ├── schedulePlaylist.ts # 排期队列身份匹配与续播位置
 │       ├── schedulePlaylistRefresh.ts # 排期队列按需串行刷新与旧结果丢弃
@@ -1167,6 +1182,12 @@ VoiceHub/
 │   │   │   ├── permissions/         # 权限矩阵API
 │   │   │   │   ├── matrix.get.ts    # 读取角色权限模板与持有者统计
 │   │   │   │   └── matrix.put.ts    # 保存角色权限模板（安全阀校验）
+│   │   │   ├── playback/            # 播放控制API
+│   │   │   │   ├── [id].put.ts      # 保存时段播出策略
+│   │   │   │   ├── control.post.ts  # 播出控制命令
+│   │   │   │   ├── index.get.ts     # 播出歌单与连接查询
+│   │   │   │   ├── remote.post.ts   # 远程解除值守与紧急停播
+│   │   │   │   └── sync.post.ts     # 播出状态同步与续租
 │   │   │   ├── play-times/          # 播放时间管理API
 │   │   │   │   ├── [id].ts          # 播放时间操作
 │   │   │   │   ├── index.post.ts    # 创建播放时间
@@ -1220,6 +1241,16 @@ VoiceHub/
 │   │   │   │   ├── top-songs.get.ts # 热门歌曲统计
 │   │   │   │   ├── trends.get.ts    # 趋势分析
 │   │   │   │   └── user-engagement.get.ts # 用户参与度统计
+│   │   │   ├── storage/             # 通用文件存储API（S3 兼容对象存储）
+│   │   │   │   ├── config.get.ts    # 上传组件读取的存储公开配置（不含凭据）
+│   │   │   │   ├── presign.post.ts  # 兼容入口：签发登记在案的临时上传会话
+│   │   │   │   ├── test.post.ts     # 存储配置一键自检
+│   │   │   │   ├── cleanup.get.ts   # 清理任务状态
+│   │   │   │   ├── backfill.post.ts # 登记历史 storageKey
+│   │   │   │   ├── cleanup/drain.post.ts # 执行一批持久化清理
+│   │   │   │   ├── cleanup/requeue.post.ts # 把保留的清理任务重新排队
+│   │   │   │   ├── song-audio/uploads/ # 歌曲音频上传会话（签发、查询、完成、取消）
+│   │   │   │   └── song-cover/uploads/ # 歌曲内嵌封面上传会话
 │   │   │   ├── system-settings/     # 系统设置API
 │   │   │   │   ├── [scope].ts       # 按模块隔离的配置读取与更新
 │   │   │   │   ├── env-oauth-import.post.ts # 导入环境变量OAuth配置
@@ -1400,9 +1431,12 @@ VoiceHub/
 │   │   ├── legal-consent.post.ts     # 条款同意记录API
 │   │   ├── legal-documents.get.ts    # 协议文档公开查询API
 │   │   ├── site-config.get.ts       # 站点配置API
+│   │   ├── storage/        # 通用文件存储读取API
+│   │   │   └── files/[fileId]/content.get.ts # 封面图按当前存储配置跳转读取
 │   │   ├── songs/          # 歌曲相关API
 │   │   │   ├── [id]/                # 歌曲详情操作
 │   │   │   │   ├── update.put.ts    # 更新歌曲信息
+│   │   │   │   ├── play-url.get.ts  # 存储歌曲播放地址续签
 │   │   │   │   └── voters.get.ts    # 获取投票人员
 │   │   │   ├── collaborators/       # 联合投稿管理
 │   │   │   │   └── reply.post.ts    # 处理联合投稿邀请
@@ -1465,6 +1499,7 @@ VoiceHub/
 │   ├── plugins/            # 服务端插件
 │   │   ├── 00.sentry.ts    # Sentry错误追踪插件
 │   │   ├── 01.pre-warm-ssr.ts # SSR预热插件
+│   │   ├── storage-cleanup.ts # 存储文件持久化清理任务
 │   │   ├── error-handler.ts # 错误处理插件
 │   │   ├── redis-lifecycle.ts # Redis短期状态连接生命周期
 │   │   ├── custom-css.ts   # 自定义 CSS 注入插件
@@ -1473,6 +1508,7 @@ VoiceHub/
 │   ├── services/           # 业务服务层
 │   │   ├── apiLogService.ts # API日志服务
 │   │   ├── autoBackupService.ts # 自动备份服务
+│   │   ├── broadcastPlayback.ts # 播出租约与命令事务
 │   │   ├── cardCodeDeleteService.ts # 点歌券删除服务
 │   │   ├── cardCodeAssignmentService.ts # 点歌券派发与回收服务
 │   │   ├── cardCodeGeneratorService.ts # 点歌券券码生成与入库服务
@@ -1484,6 +1520,7 @@ VoiceHub/
 │   │   ├── oauthConfigService.ts # OAuth提供商配置与状态服务
 │   │   ├── passwordSecurityService.ts # 密码操作审计与限流服务
 │   │   ├── securityService.ts # 安全服务
+│   │   ├── songPlayedService.ts # 已播标记与通知服务
 │   │   ├── songRequestService.ts # 点歌投稿服务
 │   │   ├── smtpService.ts  # SMTP邮件服务
 │   │   ├── systemBoardService.ts # 系统看板数据聚合服务
@@ -1514,6 +1551,7 @@ VoiceHub/
 │   │   ├── backup-filename.ts # 备份文件名白名单与路径遍历校验
 │   │   ├── backup-test-credentials.ts # 备份测试凭证生成与校验
 │   │   ├── bilibiliWbi.ts  # Bilibili WBI签名工具
+│   │   ├── broadcast-command.ts # 播出命令鉴权与审计封装
 │   │   ├── captcha.ts      # 图形验证码生成工具
 │   │   ├── captchaStore.ts # 分布式短期状态与验证码哈希存储
 │   │   ├── card-code-delete-handler.ts # 点歌券删除开放API处理器
@@ -1590,6 +1628,24 @@ VoiceHub/
 │   │   ├── sequence-sync.ts # 自增序列同步工具
 │   │   ├── siteUtils.ts    # 站点工具函数
 │   │   ├── step-up.ts        # 敏感操作二次验证窗口与场景白名单
+│   │   ├── storage/         # 通用文件存储（S3 兼容对象存储）
+│   │   │   ├── file-api.ts  # 后台接口权限、同源与错误封装
+│   │   │   ├── file-backup.ts # 文件表备份清单、恢复写入与恢复前保护
+│   │   │   ├── file-cleanup.ts # 持久化清理任务领取与执行
+│   │   │   ├── cleanup-policy.ts # 清理保留判定与重新排队规则
+│   │   │   ├── file-policy.ts # 业务策略、目标指纹与文件头校验
+│   │   │   ├── file-store.ts # 上传会话、歌曲引用绑定与历史回填
+│   │   │   ├── file-upload.ts # 完成校验与成品登记
+│   │   │   ├── file-verify.ts # 对象校验、条件复制与流式转存
+│   │   │   ├── presets.ts   # 厂商预设与端点/公网地址模板
+│   │   │   ├── provider.ts  # 配置解析与校验
+│   │   │   ├── s3-presign.ts # SigV4 预签名引擎（path/virtual 寻址）
+│   │   │   ├── self-check.ts # 一键自检（上传/读取/复制/删除/公网/CORS）
+│   │   │   ├── settings.ts  # 从 SystemSettings 读取存储配置
+│   │   │   ├── song-access.ts # 播放地址按歌曲可见性续签
+│   │   │   ├── test-config.ts # 自检配置合并与复用凭据目标一致性校验
+│   │   │   ├── song-storage.ts # key 生成与播放地址解析
+│   │   │   └── types.ts     # 类型定义
 │   │   ├── studentMask.ts  # 学生隐私工具
 │   │   ├── submissionLimit.ts # 投稿限额工具
 │   │   ├── submission-restriction-policy.ts # 重复投稿限制模式判定
@@ -1773,6 +1829,16 @@ app/assets/css/themes/
    - 实时切换音质并保持播放进度
 5. 查看通知中心获取歌曲状态更新
 
+### 播放控制
+
+在「内容管理 → 播放控制」按日期和时段查看已发布歌单，当天有效时段可手动开播、暂停、继续、切歌或结束场次。全站同一时刻仅允许一个播出控制终端，关闭页面或重启电脑后需重新启用值守。
+
+定时播放需先把时段设为自动，再在连接音响的电脑上启用无人值守。播放页面必须保持前台、允许站点播放音频并禁止电脑休眠：隐藏标签页可能被浏览器暂停计时，导致租约过期或错过自动开播。自动开播只在时段开始后 20 秒内触发，返回页面不会补播。
+
+时段可选择到点截停或播完当前曲目后结束；仅自然完播会按开关标记已播，跳过、失败和截停不标记。有权限的管理员可远程关闭无人值守（当前场次继续），或长按「紧急停播」结束当前场次（后续时段值守仍有效）。
+
+「增强安全控制模式」默认开启，播出端失联即停播并退出值守。关闭后已获服务端授权的歌单可按原时段边界继续、重连再同步，但失联终端可能仍在播放且新页面不会自动接管；确认旧终端已停止后，由管理员结束场次并解除值守，或开启该模式等待租约过期。新的自动场次始终由服务端下发。
+
 ### 管理员
 
 超级管理员可在「站点配置 → 前端用户分类字段显示」设置中英文用词。留空使用「班级 / Class」。用户资料、组织选项和备份仍使用原有的 `class` 字段。
@@ -1938,6 +2004,47 @@ psql -h localhost -U username -d database_name < backup.sql
 - **完整备份**：包含所有数据表的 JSON 格式文件
 - **用户备份**：仅包含用户相关数据
 - **元数据**：包含创建时间、创建者、表信息等
+
+## 通用文件存储（S3 兼容对象存储）
+
+后台上传自定义歌曲时，浏览器通过预签名 URL 直传对象存储。文件登记、校验、引用与清理由 `StorageFile`、`StorageFileReference`、`StorageCleanupJob` 持久化完成，当前开放业务为后台歌曲音频与内嵌封面；其它业务需单独登记策略后才开放。标准 S3 使用条件复制，缺少 ETag 或复制能力的网关使用服务端完整校验与转存。
+
+### 支持范围
+
+- 已内置：Cloudflare R2、AWS S3、MinIO、自定义 S3（Backblaze B2 等 S3 兼容实现）。
+- 规划中（待真实凭据验证）：阿里云 OSS、腾讯云 COS、火山引擎 TOS。
+
+### 启用步骤
+
+1. 进入管理后台「存储配置」，选择厂商，填写区域/账号 ID、存储桶、AccessKey 与 SecretKey。
+2. 选择访问模式：
+   - **公有桶**：填写公网访问地址（桶公共读并绑定自定义域名或公开域名），播放接口返回对象直链。
+   - **私有桶**：播放接口按有效期生成签名地址（默认 12 小时，可配置 300–604800 秒），桶保持私有。
+3. 点击「一键自检」，检查签名上传、读取、条件复制、删除、公网直连与上传/读取 CORS；自检可用未保存的表单内容（需填写 SecretKey），缺少浏览器 Origin 时不会判定通过。
+4. 保存后，在「歌曲管理」新增或编辑歌曲时上传音频文件。
+
+### 最小权限与 CORS
+
+- 运行账号只需对象级读写删权限：`s3:PutObject`、`s3:GetObject`、`s3:DeleteObject`，资源限定在配置的路径前缀和自检使用的 `_selfcheck/` 前缀下；无需 ListBucket 与桶管理权限。
+- 浏览器直传要求桶配置 CORS：允许站点 Origin，方法 `PUT, GET, HEAD`，请求头 `content-type`，暴露 `ETag`。播放与下载走浏览器读取，需要同一 Origin 的 GET 放行。
+- 寻址与签名区域：R2 固定 `auto`；AWS S3 使用 virtual-hosted；MinIO 与自定义 S3 使用 path-style。
+
+### 直传流程
+
+选文件 → 前端校验扩展名与大小 → 读取本地音频时长（30 秒–1 小时）与标签 → `POST /api/admin/storage/song-audio/uploads` 登记上传会话并取得临时地址 → XHR PUT 直传并显示进度 → `POST .../{fileId}/complete` 由服务端校验实际大小、类型、文件头并复制到成品 key → 保存歌曲时只提交 `storageFileId`。播放地址由读接口按存储配置生成，私有桶链接到期后按歌曲 ID 续签。
+
+上传完成后界面显示文件名与大小；标签里的歌名、歌手会填入空字段（不覆盖已填内容），内嵌封面会另存为 `song-cover` 文件并把 `cover` 设为站内固定地址 `/api/storage/files/{fileId}/content`，由本站按当前存储配置跳转读取，私有桶也不会过期。
+
+### 注意事项
+
+- 预签名上传的声明大小由前端与服务端校验，实际体积上限建议在桶侧配置对象大小与内容类型策略兜底；上传 `Content-Type` 由服务端按扩展名固定，不接受客户端自选。
+- OpenList 等缺少 ETag 或条件复制能力的网关：服务端将临时对象流式下载到临时文件，核对实际大小、类型、文件头后转存至独立成品 key，并读回核对完整 SHA-256；浏览器无法用原上传签名覆盖成品。该路径需要额外存储带宽与临时磁盘空间，单进程最多同时转存两个文件，校验超时为 10 分钟，函数托管的更短时长限制仍适用。
+- Cloudflare R2 的预签名只放行 GET/HEAD/PUT/DELETE，带 `x-amz-copy-source` 的预签名复制会返回 404，因此同样走服务端转存路径；鉴权失败（401/403）与源版本冲突（412）不会降级，仍直接报错。
+- 「一键自检」与备份目标遵循同一出站策略：默认放行私网（内网 MinIO 是常见部署），设置环境变量 `BACKUP_BLOCK_PRIVATE_NETWORK=true` 可收紧为非公网即拒。
+- 备份恢复与清空只改数据库：既有云对象标记为保留（`legacy`），其清理任务保持 `held`，需人工核对后再处理；「文件维护」中的「重新排队保留任务」只会重新排队未被标记为历史保留的任务，领取时仍会复核引用与存储目标。历史 `storageKey` 用「登记历史文件」按批回填。
+- `storage:write` 属于凭据级权限（可修改外部存储端点与凭据），默认授予内置 ADMIN 模板；需要更严格隔离时请在权限矩阵中收回。通用系统设置接口仍把存储字段视为超管专属。
+- 私有桶播放地址有有效期，超长播放队列或跨部署导入可能失效，可适当调大签名有效期。
+- 仍存在文件、未完成上传或清理任务时禁止更改端点、桶与路径前缀，可同目标轮换密钥。
 
 ## 开发指南
 

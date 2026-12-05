@@ -365,8 +365,14 @@ test('后台写接口要么记录审计，要么在豁免清单中说明原因',
   // 扫描结果为空说明路径或匹配规则失效，此时断言会假通过
   assert.ok(files.length >= 60, `后台写接口数量异常: ${files.length}`)
 
-  const unaudited = files.filter((file) =>
-    !readFileSync(new URL(`../../server/api/admin/${file}`, import.meta.url), 'utf8').includes('recordAdminAudit')
-  )
+  const broadcastAudit = readFileSync(new URL('../../server/utils/broadcast-command.ts', import.meta.url), 'utf8')
+  const unaudited = files.filter((file) => {
+    const source = readFileSync(new URL(`../../server/api/admin/${file}`, import.meta.url), 'utf8')
+    const audited = source.includes('recordAdminAudit') ||
+      // 通用文件存储接口由 storageApi 统一校验权限并记录审计
+      source.includes("from '~~/server/utils/storage/file-api'") ||
+      source.includes("from '~~/server/utils/broadcast-command'") && broadcastAudit.includes('recordAdminAudit')
+    return !audited
+  })
   assert.deepEqual(unaudited, Object.keys(AUDIT_EXEMPT_ROUTES).sort())
 })
