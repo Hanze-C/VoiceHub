@@ -3218,6 +3218,38 @@ if (
   color: var(--color-warning-light);
 }
 
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.4rem;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.status-tag.accepted {
+  border-color: var(--success-20);
+  background: var(--success-10);
+  color: var(--color-success-light);
+}
+
+.status-tag.rejected {
+  border-color: var(--error-20);
+  background: var(--error-5);
+  color: var(--color-error);
+}
+
+.status-tag.invalid {
+  border-color: var(--overlay-10);
+  background: var(--overlay-5);
+  color: var(--overlay-60);
+}
+
 .notification-time {
   margin-top: 0.4rem;
   font-size: 0.75rem;
@@ -3276,6 +3308,58 @@ if (
 .action-button.delete:hover {
   background: var(--error-10);
   border-color: var(--error-20);
+}
+
+.invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.invite-actions .action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.invite-actions .action-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.invite-actions .accept-btn {
+  background: var(--primary);
+  color: var(--btn-primary-text);
+  border: 1px solid var(--primary-border);
+}
+
+.invite-actions .accept-btn:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.invite-actions .reject-btn {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-secondary);
+}
+
+.invite-actions .reject-btn:hover:not(:disabled) {
+  background: var(--bg-quaternary);
+}
+
+@media (max-width: 768px) {
+  .invite-actions .action-button {
+    flex: 1 1 0;
+    min-height: 36px;
+  }
 }
 
 .notification-actions-bar {
