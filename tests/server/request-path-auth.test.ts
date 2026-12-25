@@ -11,7 +11,11 @@ import { getRequestPathname } from '../../server/utils/request-path.ts'
 import { requireAdminRouteAccess } from '../../server/utils/admin-route-access.ts'
 import { resolvePermissionRouteGuard } from '../../server/utils/admin-permission-routes.ts'
 import { createApiError } from '../../server/utils/apiError.ts'
-import { isTrustedOrigin, normalizeOrigin } from '../../server/utils/request-utils.ts'
+import {
+  isSameOriginCookieWriteRequest,
+  isTrustedOrigin,
+  normalizeOrigin
+} from '../../server/utils/request-utils.ts'
 
 // 加载实际处理器，只隔离数据库、会话和外部服务。
 function load(file: string, dependencies: Record<string, unknown> = {}) {
@@ -34,7 +38,11 @@ function load(file: string, dependencies: Record<string, unknown> = {}) {
   )
 }
 
-function authHandler() {
+function authHandler(options: {
+  policyFailure?: boolean
+  newToken?: string
+  publicHost?: string
+} = {}) {
   let identity = ''
   const grants: Record<string, string[]> = {
     student: [],
@@ -48,10 +56,16 @@ function authHandler() {
     ...policy,
     ...permissions,
     resolvePermissionRouteGuard,
+    isSameOriginCookieWriteRequest,
+    useRuntimeConfig: () => ({ public: { host: options.publicHost ?? '' } }),
     JWTEnhanced: {
       verifyAndRefresh: (token: string) => {
         identity = token
-        return { valid: token in grants, payload: { userId: 1, tokenVersion: 0 } }
+        return {
+          valid: token in grants,
+          payload: { userId: 1, tokenVersion: 0 },
+          newToken: options.newToken
+        }
       }
     },
     db: {
@@ -76,7 +90,10 @@ function authHandler() {
     users: { id: 'id' },
     eq: () => null,
     getRolePermissionTemplatesCached: async () => ({}),
-    resolveRequirePasswordChange: async () => identity === 'forced',
+    resolveRequirePasswordChange: async () => {
+      if (options.policyFailure) throw new Error('settings db timeout')
+      return identity === 'forced'
+    },
     getPasswordSetupState: () => ({}),
     isUserBlocked: () => false,
     getUserBlockRemainingTime: () => 0,
@@ -145,14 +162,14 @@ async function serve(
       path: string,
       method?: string,
       headers?: Record<string, string>
-    ) => Promise<{ status: number; body: string }>
+    ) => Promise<{ status: number; body: string; headers: Record<string, unknown> }>
   ) => Promise<void>
 ) {
   const server = createServer(h3.toNodeListener(app))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as { port: number }).port
   const call = (path: string, method = 'GET', headers: Record<string, string> = {}) =>
-    new Promise<{ status: number; body: string }>((resolve, reject) => {
+    new Promise<{ status: number; body: string; headers: Record<string, unknown> }>((resolve, reject) => {
       const req = request(
         { hostname: '127.0.0.1', port, path, method, headers, agent: false },
         (res) => {
@@ -161,7 +178,7 @@ async function serve(
           res.on('data', (chunk) => {
             body += chunk
           })
-          res.on('end', () => resolve({ status: res.statusCode!, body }))
+          res.on('end', () => resolve({ status: res.statusCode!, body, headers: res.headers }))
         }
       )
       req.setTimeout(5000, () => req.destroy(new Error('测试请求超时')))
@@ -464,6 +481,48 @@ test('真实 HTTP：编码内部接口不能绕过跨站来源检查，同源保
   })
 })
 
+test('真实 HTTP：未配置公开 Host 时不能通过伪造回环 X-Forwarded-Host 绕过 CORS', async () => {
+  const app = h3.createApp()
+  app.use(
+    load('server/middleware/api-cors.ts', {
+      isTrustedOrigin,
+      normalizeOrigin,
+      useRuntimeConfig: () => ({ public: { host: '' } })
+    })
+  )
+  const router = h3.createRouter()
+  let calls = 0
+  router.get(
+    '/api/native-api/search/wy',
+    h3.defineEventHandler(() => {
+      calls++
+      return 'ok'
+    })
+  )
+  app.use(router.handler)
+  await serve(app, async (call) => {
+    // 公网 Host 下伪造 X-Forwarded-Host 为 localhost/127.0.0.1 必须继续拦截跨站请求
+    for (const forged of ['localhost', '127.0.0.1', '[::1]']) {
+      const res = await call('/api/native-api/search/wy', 'GET', {
+        host: 'voicehub.school.invalid',
+        'x-forwarded-host': forged,
+        origin: 'https://evil.invalid',
+        'sec-fetch-site': 'cross-site'
+      })
+      assert.equal(res.status, 403, forged)
+    }
+    assert.equal(calls, 0)
+
+    // 真实本地回环 Host（无公网转发 Host）保留本地开发兼容
+    const localRes = await call('/api/native-api/search/wy', 'GET', {
+      origin: 'http://localhost:3000',
+      'sec-fetch-site': 'cross-site'
+    })
+    assert.equal(localRes.status, 200)
+    assert.equal(calls, 1)
+  })
+})
+
 test('Web Request 适配器：编码路径与被 URL 折叠的点段均受鉴权保护', async () => {
   const app = h3.createApp()
   app.use(authHandler())
@@ -548,4 +607,184 @@ test('路径读取不会二次解码、折叠点段或丢弃路由参数中的 #
   assert.equal(getRequestPathname({ path: '/api/open/../admin/users' }), '/api/open/../admin/users')
   assert.equal(getRequestPathname({ path: '/%2561pi/admin/users' }), '/%2561pi/admin/users')
   assert.equal(getRequestPathname({ path: '/api/admin/users#other' }), '/api/admin/users#other')
+})
+
+test('真实 HTTP：Cookie 鉴权写接口阻断同主域子站与外站 CSRF，放行同源与 Bearer 请求', async () => {
+  const app = h3.createApp()
+  app.use(authHandler({ publicHost: 'https://voicehub.school.invalid' }))
+  const router = h3.createRouter()
+  let writeCalls = 0
+  let readCalls = 0
+  router.post(
+    '/api/admin/backup/clear',
+    h3.defineEventHandler(() => {
+      writeCalls++
+      return 'ok'
+    })
+  )
+  router.get(
+    '/api/admin/users',
+    h3.defineEventHandler(() => {
+      readCalls++
+      return 'ok'
+    })
+  )
+  app.use(router.handler)
+  await serve(app, async (call) => {
+    const cookie = 'auth-token=admin'
+    // 同主域子站、外部跨站、沙箱 Origin: null、仅跨站 Referer 均必须 403
+    for (const headers of [
+      { cookie, host: 'voicehub.school.invalid', origin: 'https://sub.school.invalid', 'sec-fetch-site': 'same-site' },
+      { cookie, host: 'voicehub.school.invalid', origin: 'https://evil.invalid', 'sec-fetch-site': 'cross-site' },
+      { cookie, host: 'voicehub.school.invalid', origin: 'null' },
+      { cookie, host: 'voicehub.school.invalid', referer: 'https://sub.school.invalid/csrf.html' }
+    ]) {
+      assert.equal((await call('/api/admin/backup/clear', 'POST', headers)).status, 403)
+    }
+    assert.equal(writeCalls, 0)
+
+    // 同源 Fetch Metadata 或匹配 Origin 正常放行
+    assert.equal(
+      (await call('/api/admin/backup/clear', 'POST', { cookie, 'sec-fetch-site': 'same-origin' })).status,
+      200
+    )
+    assert.equal(
+      (
+        await call('/api/admin/backup/clear', 'POST', {
+          cookie,
+          host: 'voicehub.school.invalid',
+          origin: 'https://voicehub.school.invalid'
+        })
+      ).status,
+      200
+    )
+    // Bearer 鉴权与安全 GET 方法不受 Cookie CSRF 阻断
+    assert.equal(
+      (
+        await call('/api/admin/backup/clear', 'POST', {
+          authorization: 'Bearer admin',
+          origin: 'https://evil.invalid',
+          'sec-fetch-site': 'cross-site'
+        })
+      ).status,
+      200
+    )
+    assert.equal(
+      (
+        await call('/api/admin/users', 'GET', {
+          cookie,
+          origin: 'https://evil.invalid',
+          'sec-fetch-site': 'cross-site'
+        })
+      ).status,
+      200
+    )
+    assert.equal(writeCalls, 3)
+    assert.equal(readCalls, 1)
+  })
+})
+
+test('真实 HTTP：强制改密策略读取异常时仍保留账号 forcePasswordChange 门控', async () => {
+  const app = h3.createApp()
+  app.use(authHandler({ policyFailure: true }))
+  const router = h3.createRouter()
+  router.get('/api/admin/users', h3.defineEventHandler(() => 'ok'))
+  app.use(router.handler)
+  await serve(app, async (call) => {
+    assert.equal((await call('/api/admin/users', 'GET', { authorization: 'Bearer forced' })).status, 403)
+    assert.equal((await call('/api/admin/users', 'GET', { authorization: 'Bearer admin' })).status, 200)
+  })
+})
+
+test('真实 HTTP：开放 API 忽略浏览器残留 Cookie，不注入用户上下文或 Set-Cookie', async () => {
+  const app = h3.createApp()
+  app.use(apiHandler(['songs:read']))
+  app.use(authHandler({ newToken: 'refreshed-jwt-token' }))
+  const router = h3.createRouter()
+  let seenUser: unknown = 'unset'
+  router.get(
+    '/api/open/songs',
+    h3.defineEventHandler((event) => {
+      seenUser = event.context.user
+      return 'ok'
+    })
+  )
+  app.use(router.handler)
+  await serve(app, async (call) => {
+    const res = await call('/api/open/songs', 'GET', {
+      'x-api-key': `vhub_${'a'.repeat(32)}`,
+      cookie: 'auth-token=admin'
+    })
+    assert.equal(res.status, 200)
+    assert.equal(seenUser, undefined)
+    assert.equal(res.headers['set-cookie'], undefined)
+  })
+})
+
+test('音乐状态广播端点拦截跨站与限流，并清洗非法封面协议与超长文本', async () => {
+  const broadcasted: any[] = []
+  let allowed = true
+  const handler = load('server/api/music/state.post.ts', {
+    isServerlessRuntime: () => false,
+    isSameOriginCookieWriteRequest,
+    useRuntimeConfig: () => ({ public: { host: 'https://voicehub.school.invalid' } }),
+    checkDistributedRateLimit: async () => ({ isAllowed: allowed }),
+    getClientIP: () => '127.0.0.1',
+    getServerTimestamp: () => 1700000000000,
+    broadcastMusicState: (state: any) => broadcasted.push({ kind: 'state', state }),
+    broadcastSongChange: (song: any) => broadcasted.push({ kind: 'song', song })
+  })
+
+  const app = h3.createApp()
+  const router = h3.createRouter()
+  router.post('/api/music/state', handler)
+  app.use(router.handler)
+  const webHandler = h3.toWebHandler(app)
+
+  // 1. 跨站请求返回 403 且不广播
+  const crossSite = await webHandler(
+    new Request('https://voicehub.school.invalid/api/music/state', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'https://evil.invalid',
+        'sec-fetch-site': 'cross-site'
+      },
+      body: JSON.stringify({ type: 'song_change', data: { title: 'x' } })
+    })
+  )
+  assert.equal(crossSite.status, 403)
+  assert.equal(broadcasted.length, 0)
+
+  // 2. 合法同源请求清洗危险 cover 协议并截断超长标题
+  const ok = await webHandler(
+    new Request('https://voicehub.school.invalid/api/music/state', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'https://voicehub.school.invalid',
+        'sec-fetch-site': 'same-origin'
+      },
+      body: JSON.stringify({
+        type: 'song_change',
+        data: { title: 'A'.repeat(300), artist: 'B', cover: 'javascript:alert(1)' }
+      })
+    })
+  )
+  assert.equal(ok.status, 200)
+  assert.equal(broadcasted.length, 1)
+  assert.equal(broadcasted[0].song.title.length, 200)
+  assert.equal(broadcasted[0].song.cover, '')
+
+  // 3. 触发限流返回 429
+  allowed = false
+  const limited = await webHandler(
+    new Request('https://voicehub.school.invalid/api/music/state', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify({ type: 'song_change', data: { title: 'ok' } })
+    })
+  )
+  assert.equal(limited.status, 429)
+  assert.equal(broadcasted.length, 1)
 })
